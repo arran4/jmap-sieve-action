@@ -30,3 +30,13 @@ func TestNoRedirect(t *testing.T){
  c,e:=newClient(config{Server:s.URL,Username:"u",Password:"p"},s.Client());if e!=nil{t.Fatal(e)}
  if _,e=c.request("GET",s.URL,"",nil);e==nil{t.Fatal("expected redirect rejection")}
 }
+
+func TestTrustedDiscoveryRedirect(t *testing.T){
+ target:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  u,p,ok:=r.BasicAuth();if !ok||u!="u"||p!="p"{w.WriteHeader(401);return};w.Write([]byte("ok"))
+ }));defer target.Close()
+ start:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){http.Redirect(w,r,target.URL,307)}));defer start.Close()
+ c,e:=newClient(config{Server:start.URL,TrustedOrigin:target.URL,Username:"u",Password:"p"},start.Client());if e!=nil{t.Fatal(e)}
+ b,e:=c.request("GET",start.URL,"",nil);if e!=nil||string(b)!="ok"{t.Fatalf("trusted redirect failed: %s %v",b,e)}
+ if _,e=c.request("POST",start.URL,"application/json",nil);e==nil{t.Fatal("mutation redirect must fail")}
+}

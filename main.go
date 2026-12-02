@@ -37,7 +37,13 @@ func newClient(c config, h *http.Client) (*client,error) {
  o,e:=origin(c.Server); if e!=nil{return nil,e}
  t:=""; if c.TrustedOrigin!="" {t,e=origin(c.TrustedOrigin); if e!=nil{return nil,e}}
  if (c.Token!="" && (c.Username!="" || c.Password!="")) || (c.Token=="" && (c.Username=="" || c.Password=="")) {return nil,errors.New("provide either username/password or token")}
- hc:=*h; hc.CheckRedirect=func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}
+ hc:=*h; hc.CheckRedirect=func(req *http.Request, via []*http.Request)error{
+  // Never replay a mutation, downgrade HTTPS, or forward credentials to an unknown origin.
+  if len(via)>=5 || len(via)==0 || via[0].Method!="GET" || req.Method!="GET" {return http.ErrUseLastResponse}
+  target,e:=origin(req.URL.String());if e!=nil || (target!=o && target!=t){return http.ErrUseLastResponse}
+  req.Header.Set("Authorization",via[0].Header.Get("Authorization"))
+  return nil
+ }
  return &client{cfg:c,http:&hc,origin:o,trusted:t},nil
 }
 func (c *client) request(method, raw, media string, body []byte) ([]byte,error) {
@@ -116,7 +122,7 @@ func (c *client) deploy(data []byte)error{
  var result struct{Created map[string]script;Updated map[string]json.RawMessage;NotCreated,NotUpdated,NotDestroyed map[string]json.RawMessage}
  if e=c.call("SieveScript/set",args,&result);e!=nil{return e}
  if len(result.NotCreated)+len(result.NotUpdated)+len(result.NotDestroyed)>0{return errors.New("server rejected SieveScript/set; check server logs for details")}
- if s==nil{id=result.Created["new"].ID;if id==""{return errors.New("missing created script ID")}}else{if _,ok:=result.Updated[id];!ok{return errors.New("missing updated script ID")}}
+ if s==nil{id=result.Created["new"].ID;if id==""{return errors.New("missing created script ID")}}else if !same{if _,ok:=result.Updated[id];!ok{return errors.New("missing updated script ID")}}
  return c.verify(data,id,c.cfg.Activate)
 }
 func boolEnv(k string, def bool)(bool,error){switch os.Getenv(k){case "":return def,nil;case "true":return true,nil;case "false":return false,nil;default:return false,fmt.Errorf("%s must be true or false",k)}}
