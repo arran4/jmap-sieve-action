@@ -1,0 +1,54 @@
+name: JMAP Sieve deploy
+description: Deploy and verify a Sieve script over JMAP
+branding:
+  icon: upload-cloud
+  color: blue
+inputs:
+  server:
+    description: HTTPS server URL
+    required: true
+  username:
+    description: Basic authentication username
+    required: false
+  password:
+    description: Basic authentication password
+    required: false
+  token:
+    description: Bearer authentication token
+    required: false
+  script:
+    description: Local Sieve script path
+    required: true
+  name:
+    description: Remote script name (defaults to filename)
+    required: false
+  account-id:
+    description: Override primary Sieve account
+    required: false
+  trusted-origin:
+    description: Additional explicitly trusted HTTPS endpoint origin
+    required: false
+  activate:
+    description: Require activation
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version: '1.23.x'
+        cache: false
+    - shell: bash
+      env:
+        JMAP_MODE: deploy
+        JMAP_SERVER: ${{ inputs.server }}
+        JMAP_USERNAME: ${{ inputs.username }}
+        JMAP_PASSWORD: ${{ inputs.password }}
+        JMAP_TOKEN: ${{ inputs.token }}
+        JMAP_SCRIPT: ${{ inputs.script }}
+        JMAP_NAME: ${{ inputs.name }}
+        JMAP_ACCOUNT: ${{ inputs.account-id }}
+        JMAP_TRUSTED_ORIGIN: ${{ inputs.trusted-origin }}
+        JMAP_ACTIVATE: ${{ inputs.activate }}
+      run: go run "${{ github.action_path }}/main.go"
