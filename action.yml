@@ -25,6 +25,9 @@ inputs:
   account-id:
     description: Override primary Sieve account
     required: false
+  rewrite-origin:
+    description: Explicit advertised HTTPS origin to route through the configured server reverse proxy
+    required: false
   trusted-origin:
     description: Additional explicitly trusted HTTPS endpoint origin
     required: false
@@ -49,6 +52,7 @@ runs:
         JMAP_SCRIPT: ${{ inputs.script }}
         JMAP_NAME: ${{ inputs.name }}
         JMAP_ACCOUNT: ${{ inputs.account-id }}
+        JMAP_REWRITE_ORIGIN: ${{ inputs.rewrite-origin }}
         JMAP_TRUSTED_ORIGIN: ${{ inputs.trusted-origin }}
         JMAP_ACTIVATE: ${{ inputs.activate }}
       run: go run "${{ github.action_path }}/main.go"

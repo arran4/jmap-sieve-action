@@ -18,7 +18,7 @@ const core = "urn:ietf:params:jmap:core"
 const sieve = "urn:ietf:params:jmap:sieve"
 const limit = 64 << 20
 
-type config struct { Server, Username, Password, Token, File, Name, Mode, Account, TrustedOrigin string; Activate, RequireActive bool }
+type config struct { Server, Username, Password, Token, File, Name, Mode, Account, TrustedOrigin, RewriteOrigin string; Activate, RequireActive bool }
 type session struct {
  API string `json:"apiUrl"`
  Upload string `json:"uploadUrl"`
@@ -36,6 +36,11 @@ func origin(s string) (string,error) {
 func newClient(c config, h *http.Client) (*client,error) {
  o,e:=origin(c.Server); if e!=nil{return nil,e}
  t:=""; if c.TrustedOrigin!="" {t,e=origin(c.TrustedOrigin); if e!=nil{return nil,e}}
+ if c.RewriteOrigin!="" {
+  r,err:=origin(c.RewriteOrigin); if err!=nil{return nil,err}
+  if r!=strings.TrimSuffix(strings.ToLower(c.RewriteOrigin),"/") || r==o {return nil,errors.New("rewrite-origin must be a distinct HTTPS origin without a path")}
+  c.RewriteOrigin=r
+ }
  if (c.Token!="" && (c.Username!="" || c.Password!="")) || (c.Token=="" && (c.Username=="" || c.Password=="")) {return nil,errors.New("provide either username/password or token")}
  hc:=*h; hc.CheckRedirect=func(req *http.Request, via []*http.Request)error{
   // Never replay a mutation, downgrade HTTPS, or forward credentials to an unknown origin.
@@ -46,7 +51,18 @@ func newClient(c config, h *http.Client) (*client,error) {
  }
  return &client{cfg:c,http:&hc,origin:o,trusted:t},nil
 }
+// A configured reverse proxy can serve the same JMAP paths as the advertised origin.
+func (c *client) route(raw string)(string,error){
+ o,e:=origin(raw);if e!=nil{return "",e}
+ if c.cfg.RewriteOrigin!="" && o==c.cfg.RewriteOrigin {
+  u,e:=url.Parse(raw);if e!=nil{return "",e}; target,e:=url.Parse(c.origin);if e!=nil{return "",e}
+  u.Scheme=target.Scheme;u.Host=target.Host
+  return u.String(),nil
+ }
+ return raw,nil
+}
 func (c *client) request(method, raw, media string, body []byte) ([]byte,error) {
+ raw,e:=c.route(raw);if e!=nil{return nil,e}
  o,e:=origin(raw); if e!=nil || (o!=c.origin && o!=c.trusted) {return nil,errors.New("JMAP endpoint has an untrusted origin; configure trusted-origin explicitly")}
  req,e:=http.NewRequest(method,raw,bytes.NewReader(body)); if e!=nil{return nil,errors.New("invalid JMAP request URL")}
  if c.cfg.Token!="" {req.Header.Set("Authorization","Bearer "+c.cfg.Token)} else {req.SetBasicAuth(c.cfg.Username,c.cfg.Password)}
@@ -104,7 +120,7 @@ func (c *client) verify(data []byte, id string, active bool)error{
  if s==nil{return errors.New("remote script not found")};if id!=""&&s.ID!=id{return errors.New("remote script ID changed")}
  if active&&!s.Active{return errors.New("remote script is not active")}
  b,e:=c.download(s);if e!=nil{return e};if !bytes.Equal(b,data){return errors.New("remote script content differs from local file")}
- fmt.Println("Verified remote Sieve script contents");return nil
+ fmt.Printf("Verified remote Sieve script contents (active: %t)\n",s.Active);return nil
 }
 func (c *client) deploy(data []byte)error{
  l,e:=c.get();if e!=nil{return e};s,e:=find(l,c.cfg.Name);if e!=nil{return e}
@@ -127,7 +143,7 @@ func (c *client) deploy(data []byte)error{
 }
 func boolEnv(k string, def bool)(bool,error){switch os.Getenv(k){case "":return def,nil;case "true":return true,nil;case "false":return false,nil;default:return false,fmt.Errorf("%s must be true or false",k)}}
 func run()error{
- c:=config{Server:os.Getenv("JMAP_SERVER"),Username:os.Getenv("JMAP_USERNAME"),Password:os.Getenv("JMAP_PASSWORD"),Token:os.Getenv("JMAP_TOKEN"),File:os.Getenv("JMAP_SCRIPT"),Name:os.Getenv("JMAP_NAME"),Mode:os.Getenv("JMAP_MODE"),Account:os.Getenv("JMAP_ACCOUNT"),TrustedOrigin:os.Getenv("JMAP_TRUSTED_ORIGIN")}
+ c:=config{Server:os.Getenv("JMAP_SERVER"),Username:os.Getenv("JMAP_USERNAME"),Password:os.Getenv("JMAP_PASSWORD"),Token:os.Getenv("JMAP_TOKEN"),File:os.Getenv("JMAP_SCRIPT"),Name:os.Getenv("JMAP_NAME"),Mode:os.Getenv("JMAP_MODE"),Account:os.Getenv("JMAP_ACCOUNT"),TrustedOrigin:os.Getenv("JMAP_TRUSTED_ORIGIN"),RewriteOrigin:os.Getenv("JMAP_REWRITE_ORIGIN")}
  if c.File==""{return errors.New("script file is required")};if c.Name==""{c.Name=filepath.Base(c.File)}
  var e error;c.Activate,e=boolEnv("JMAP_ACTIVATE",true);if e!=nil{return e};c.RequireActive,e=boolEnv("JMAP_REQUIRE_ACTIVE",true);if e!=nil{return e}
  data,e:=os.ReadFile(c.File);if e!=nil{return e};if len(data)>limit{return errors.New("script exceeds size limit")}

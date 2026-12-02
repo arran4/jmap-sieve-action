@@ -78,6 +78,7 @@ A separate read-only verification job may use a second, more restricted credenti
 | token | Bearer auth | Bearer auth | None |
 | name | Optional | Optional | Local filename |
 | account-id | Optional | Optional | Primary Sieve account from the session |
+| rewrite-origin | Optional | Optional | None; map an explicitly named advertised HTTPS origin to the configured server origin |
 | trusted-origin | Optional | Optional | None; extra explicitly trusted HTTPS origin |
 | activate | Optional | Not applicable | true |
 | require-active | Not applicable | Optional | true |
@@ -131,6 +132,10 @@ Pin reviewed versions or commit SHAs before using this workflow with production 
 Run `go test ./...` and `go vet ./...` in this repository. TLS mock-server tests cover different temporary and permanent blob IDs, idempotent deployment, content mismatches, trusted GET redirects, untrusted endpoints and mutation redirect rejection. CI runs the tests on Linux, Windows and macOS. Real-server interoperability is a separate check; a green mock test does not establish it.
 
 You can also run the client directly: set JMAP_SERVER, JMAP_USERNAME and JMAP_PASSWORD (or JMAP_TOKEN), JMAP_SCRIPT, and optionally JMAP_NAME and JMAP_TRUSTED_ORIGIN in the environment, then run `go run .`. Set JMAP_MODE=verify for read-only verification; JMAP_REQUIRE_ACTIVE=false permits an inactive matching script. Do not put secrets into shell history.
+
+### Reverse proxies
+
+If a server advertises an internal or direct HTTPS origin but a public reverse proxy serves the same JMAP paths, prefer fixing the server's public URL. Alternatively, set `rewrite-origin` to the exact advertised HTTPS origin (for example `https://mail-internal.example.com`) and set `server` to the HTTPS proxy origin. Only URLs matching that exact origin are rewritten; paths and query strings are preserved. Credentials go to the configured proxy, and TLS remains mandatory. Use this only when both origins refer to the same JMAP service. This does not change discovery or redirect policy. Unlike `trusted-origin`, it does not grant permission to contact the advertised origin. The direct client equivalent is JMAP_REWRITE_ORIGIN.
 
 ### Certificate errors
 

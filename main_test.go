@@ -40,3 +40,16 @@ func TestTrustedDiscoveryRedirect(t *testing.T){
  b,e:=c.request("GET",start.URL,"",nil);if e!=nil||string(b)!="ok"{t.Fatalf("trusted redirect failed: %s %v",b,e)}
  if _,e=c.request("POST",start.URL,"application/json",nil);e==nil{t.Fatal("mutation redirect must fail")}
 }
+
+func TestReverseProxyRouting(t *testing.T){
+ s:=httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  if r.URL.Path!="/jmap/download/a/b/script.sieve"||r.URL.Query().Get("type")!="application/sieve"{t.Errorf("unexpected URL: %s",r.URL)}
+  u,p,ok:=r.BasicAuth();if !ok||u!="u"||p!="p"{w.WriteHeader(401);return}
+  w.Write([]byte("keep;"))
+ }));defer s.Close()
+ c,e:=newClient(config{Server:s.URL,RewriteOrigin:"https://internal.example",Username:"u",Password:"p"},s.Client());if e!=nil{t.Fatal(e)}
+ b,e:=c.request("GET","https://internal.example/jmap/download/a/b/script.sieve?type=application%2Fsieve","",nil);if e!=nil||string(b)!="keep;"{t.Fatalf("routing failed: %s %v",b,e)}
+ if _,e=c.request("GET","https://other.example/jmap/","",nil);e==nil{t.Fatal("unrelated origin was accepted")}
+ if _,e=c.request("GET","http://internal.example/jmap/","",nil);e==nil{t.Fatal("HTTP URL was accepted")}
+ if _,e=newClient(config{Server:s.URL,RewriteOrigin:"https://internal.example/path",Username:"u",Password:"p"},s.Client());e==nil{t.Fatal("rewrite origin accepted a path")}
+}
