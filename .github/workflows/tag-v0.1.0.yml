@@ -1,0 +1,32 @@
+name: Tag verified v0.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/tag-v0.1.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tag-v0-1-0
+  cancel-in-progress: false
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9ab672859a571b65dff74782a41c7c1087dbb9ff
+          fetch-depth: 0
+      - name: Tag exactly the tested revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          target=9ab672859a571b65dff74782a41c7c1087dbb9ff
+          test "$(git rev-parse HEAD)" = "$target"
+          if git ls-remote --exit-code --tags origin refs/tags/v0.1.0 >/dev/null; then
+            test "$(git rev-parse refs/tags/v0.1.0)" = "$target"
+          else
+            git tag v0.1.0 "$target"
+            git push origin refs/tags/v0.1.0
+          fi
