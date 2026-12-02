@@ -39,7 +39,7 @@ Use the account's self-service credential screen, not the administrator's accoun
 | JMAP: Create new Sieve filter scripts | jmapSieveScriptCreate | Yes | No |
 | JMAP: Modify existing Sieve filter scripts | jmapSieveScriptUpdate | Yes | No |
 | JMAP: Upload new blob data | jmapBlobUpload | Yes | No |
-| JMAP: Download blob data | jmapBlobDownload | Yes | Yes |
+| JMAP: Download blob data | jmapBlobGet | Yes | Yes |
 
 Do not grant arbitrary blob access, blob store administration, mail import, or script deletion. These actions do not require those permissions. Permission labels can vary by Stalwart version. See the [permission reference](https://stalw.art/docs/ref/permissions/), [app passwords](https://stalw.art/docs/auth/authentication/app-password/) and [API keys](https://stalw.art/docs/auth/authentication/api-key/).
 
@@ -67,6 +67,76 @@ A separate read-only verification job may use a second, more restricted credenti
 - If discovery advertises or redirects to a different HTTPS hostname you control, use the optional trusted-origin input with that origin (scheme and hostname, including port when needed). Never disable TLS verification.
 - A successful deployment verifies the stored script bytes and activation; it does not exercise delivery behavior. Use [Stalwart Sieve Test Action](https://github.com/arran4/stalwart-sieve-test-action) for local fixtures.
 
-## Testing
+## Inputs
 
-Run `go test ./...` locally. The TLS mock server tests the permanent blob ID differing from the temporary upload ID, repeat deployment, mismatch detection, and untrusted origins. Live-server interoperability remains to be tested.
+| Input | Deploy | Verify | Default |
+| --- | --- | --- | --- |
+| server | Required | Required | HTTPS server origin (a /jmap suffix is accepted) |
+| script | Required | Required | Local script file path |
+| username | Basic auth | Basic auth | None |
+| password | Basic auth | Basic auth | None |
+| token | Bearer auth | Bearer auth | None |
+| name | Optional | Optional | Local filename |
+| account-id | Optional | Optional | Primary Sieve account from the session |
+| trusted-origin | Optional | Optional | None; extra explicitly trusted HTTPS origin |
+| activate | Optional | Not applicable | true |
+| require-active | Not applicable | Optional | true |
+
+Provide exactly one authentication method. The action uses Go 1.23.x via setup-go and works on GitHub-hosted Linux, macOS and Windows runners. It needs repository read permission to access the checked-out script, not GitHub write permission. The mail credential is independent of GITHUB_TOKEN.
+
+## Testing before deployment
+
+Run the local interpreter action first, using fixture pairs as described in the [Stalwart Sieve Test Action documentation](https://arran4.github.io/stalwart-sieve-test-action/). The example below gates deployment on the fixture tests and never exposes deployment credentials to pull-request code.
+
+```yaml
+name: Test and deploy filters
+on:
+  push:
+    branches: [main]
+    paths: ['filters.sieve', 'testcases/**', '.github/workflows/sieve.yml']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sieve-deployment
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arran4/stalwart-sieve-test-action@main
+        with:
+          script: filters.sieve
+          cases: testcases
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arran4/jmap-sieve-action@main
+        with:
+          server: https://mail.example.com
+          username: ${{ secrets.JMAP_USER }}
+          password: ${{ secrets.JMAP_PASSWORD }}
+          script: filters.sieve
+```
+
+Pin reviewed versions or commit SHAs before using this workflow with production credentials. Use a dedicated staging mailbox to check a new deployment: deploy a synthetic script, deploy it again to check idempotence, then use the read-only verify action. Finally, exercise representative live deliveries. The local interpreter does not model all SMTP envelope or server-side routing behavior.
+
+## Local execution and contributor tests
+
+Run `go test ./...` and `go vet ./...` in this repository. TLS mock-server tests cover different temporary and permanent blob IDs, idempotent deployment, content mismatches, trusted GET redirects, untrusted endpoints and mutation redirect rejection. CI runs the tests on Linux, Windows and macOS. Real-server interoperability is a separate check; a green mock test does not establish it.
+
+You can also run the client directly: set JMAP_SERVER, JMAP_USERNAME and JMAP_PASSWORD (or JMAP_TOKEN), JMAP_SCRIPT, and optionally JMAP_NAME and JMAP_TRUSTED_ORIGIN in the environment, then run `go run .`. Set JMAP_MODE=verify for read-only verification; JMAP_REQUIRE_ACTIVE=false permits an inactive matching script. Do not put secrets into shell history.
+
+### Certificate errors
+
+An unknown certificate authority on any advertised endpoint means that endpoint's certificate chain is not trusted by the runner. Configure the server to advertise its intended publicly trusted HTTPS origin, or install the correct trusted CA on a controlled runner. An extra trusted-origin does not bypass certificate validation. Check the certificate and advertised JMAP URLs before retrying; do not use insecure TLS flags.
+
+## License
+
+[MIT](LICENSE).
+
